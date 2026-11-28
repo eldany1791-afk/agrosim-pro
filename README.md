@@ -13,6 +13,8 @@ El nombre y la parcela se guardan como metadatos de la cuenta. El avance del sim
 
 El boton de monitoreo usa videos de YouTube Shorts embebidos con el dominio de privacidad mejorada; se requiere conexion a internet para reproducirlos.
 
+En la simulacion, al superar el maximo optimo del cultivo se abre el domo y los ventiladores reducen la temperatura; al bajar del minimo, el domo se cierra y se encienden las bombillas de calefaccion. La temperatura cambia 1°C cada 2 segundos hasta el valor optimo del cultivo y la alerta de regulacion se mantiene hasta alcanzarlo. Es una representacion de interfaz; no controla hardware real.
+
 Ejecuta la aplicacion desde un servidor local, no abriendo el HTML directamente como `file://`. Por ejemplo:
 
 ```powershell

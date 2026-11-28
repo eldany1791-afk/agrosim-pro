@@ -433,11 +433,36 @@
 
                             <!-- 2. Estructura arquitectónica del invernadero (arcos y paneles de vidrio) -->
                             <g stroke="#cbd5e1" stroke-width="1.5" fill="none">
-                                <path d="M 24 335 L 24 95 Q 180 22 336 95 L 336 335" stroke="#94a3b8" stroke-width="2.5" />
+                                <path id="gh-structure-outline" d="M 24 335 L 24 95 Q 180 22 336 95 L 336 335" stroke="#94a3b8" stroke-width="2.5" />
                                 <line x1="95" y1="64" x2="95" y2="245" stroke-dasharray="4 4" />
                                 <line x1="180" y1="58" x2="180" y2="245" stroke-dasharray="4 4" />
                                 <line x1="265" y1="64" x2="265" y2="245" stroke-dasharray="4 4" />
                                 <line x1="24" y1="125" x2="336" y2="125" />
+                            </g>
+
+                            <!-- Ventilación automática del techo por temperatura alta -->
+                            <g id="gh-roof-vents" opacity="0" visibility="hidden" aria-hidden="true" stroke="#0284c7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" fill="none" class="svg-transition">
+                                <path d="M 164 43 L 145 28 L 168 31" />
+                                <path d="M 196 43 L 215 28 L 192 31" />
+                                <path d="M 172 23 L 172 12 M 180 21 L 180 9 M 188 23 L 188 12" />
+                            </g>
+                            <g id="gh-cooling-fans" opacity="0" visibility="hidden" aria-hidden="true" class="svg-transition">
+                                <circle cx="65" cy="101" r="14" fill="#eff6ff" stroke="#0284c7" stroke-width="2" />
+                                <path d="M 65 99 C 62 91 67 88 71 91 C 74 94 69 98 66 101 Z M 67 102 C 75 100 78 105 74 109 C 71 111 68 106 65 102 Z M 64 103 C 61 111 55 109 55 104 C 55 101 61 100 65 100 Z" fill="#0284c7" />
+                                <circle cx="65" cy="101" r="2" fill="#ffffff" />
+                            </g>
+                            <g id="gh-heating-lights" opacity="0" visibility="hidden" aria-hidden="true" class="svg-transition">
+                                <path d="M 78 138 L 108 138 L 126 210 L 60 210 Z M 252 138 L 282 138 L 300 210 L 234 210 Z" fill="#fde68a" opacity="0.28" />
+                                <g fill="#facc15" stroke="#b45309" stroke-width="1.5">
+                                    <circle cx="93" cy="137" r="8" />
+                                    <path d="M 89 144 L 97 144 L 96 151 L 90 151 Z" />
+                                    <circle cx="267" cy="137" r="8" />
+                                    <path d="M 263 144 L 271 144 L 270 151 L 264 151 Z" />
+                                </g>
+                                <g stroke="#b45309" stroke-width="1.5" stroke-linecap="round">
+                                    <line x1="90" y1="153" x2="96" y2="153" />
+                                    <line x1="264" y1="153" x2="270" y2="153" />
+                                </g>
                             </g>
 
                             <!-- 3. Indicador Solar / Térmico Superior Derecho -->
@@ -602,6 +627,12 @@
                                 </g>
                             </g>
                         </svg>
+                    </div>
+
+                    <div id="thermal-control-status" role="status" aria-live="polite"
+                        class="rounded-xl border border-slate-200 bg-slate-50 p-3">
+                        <p id="thermal-control-heading" class="text-xs font-bold text-slate-700">Domo cerrado · climatización en espera</p>
+                        <p id="thermal-control-description" class="mt-1 text-[11px] text-slate-500">El control simulado se activa automáticamente fuera del rango óptimo.</p>
                     </div>
 
                     <!-- Barra de Progreso de Crecimiento (Semanas 1 a 4) -->
@@ -874,6 +905,8 @@
             audioEnabled: true,
             ultimoEstadoAlerta: 'optimo'
         };
+        let regulacionTemperaturaTimer = null;
+        let modoRegulacionTemperatura = null;
 
         const STORAGE_PREFIX = 'agrosim_pro_v2_';
         const supabaseConfig = window.AGROSIM_SUPABASE_CONFIG || {};
@@ -1166,6 +1199,7 @@
                     return;
                 }
             }
+            detenerRegulacionTemperatura();
             authUser = null;
             appState.profileKey = '';
             cambiarModoAuth();
@@ -1261,6 +1295,7 @@
             appState.riego = parseInt(document.getElementById('slider-riego').value, 10);
             appState.temp = parseInt(document.getElementById('slider-temp').value, 10);
             appState.humedad = parseInt(document.getElementById('slider-humedad').value, 10);
+            actualizarRegulacionTemperatura(c);
 
             // Actualizar lecturas numéricas y barras dinámicas de sliders
             actualizarEstiloSlider('riego', appState.riego, 0, 100, c.riego.min, c.riego.max, `${appState.riego}%`);
@@ -1275,7 +1310,18 @@
             document.getElementById('svg-txt-hum').textContent = `H:${appState.humedad}%`;
 
             // Evaluar diagnóstico agronómico
-            const diag = diagnosticarMicroclima(c, appState.riego, appState.temp, appState.humedad);
+            let diag = diagnosticarMicroclima(c, appState.riego, appState.temp, appState.humedad);
+            if (modoRegulacionTemperatura && diag.nivel === 'optimo' && appState.temp !== c.temp.optimo) {
+                const enfriando = modoRegulacionTemperatura === 'calor';
+                diag = {
+                    nivel: 'precaucion',
+                    codigo: `regulacion_${modoRegulacionTemperatura}`,
+                    vitalidad: diag.vitalidad,
+                    pill: 'Regulación automática',
+                    titulo: enfriando ? '🌬️ ENFRIAMIENTO AUTOMÁTICO EN CURSO' : '💡 CALEFACCIÓN AUTOMÁTICA EN CURSO',
+                    desc: `${enfriando ? 'Los ventiladores bajan' : 'Las bombillas elevan'} la temperatura de ${appState.temp}°C hacia el valor óptimo de ${c.temp.optimo}°C.`
+                };
+            }
 
             // Reproducir tono de alerta si entra en peligro crítico nuevo
             if (conSonido && diag.nivel === 'peligro' && appState.ultimoEstadoAlerta !== diag.codigo) {
@@ -1507,6 +1553,8 @@
         }
 
         function renderizarInvernaderoSVG(c, riego, temp, humedad, diag) {
+            actualizarControlTermico(c, temp);
+
             // 1. Nivel de agua en sustrato e inundación superficial
             const subWaterH = Math.min(80, (riego / 100) * 80);
             const soilWater = document.getElementById('gh-soil-water');
@@ -1686,6 +1734,89 @@
                 });
             } else {
                 potatoesGroup.setAttribute('opacity', '0');
+            }
+        }
+
+        function actualizarRegulacionTemperatura(c) {
+            if (appState.temp > c.temp.max) {
+                modoRegulacionTemperatura = 'calor';
+            } else if (appState.temp < c.temp.min) {
+                modoRegulacionTemperatura = 'frio';
+            } else if (appState.temp === c.temp.optimo) {
+                modoRegulacionTemperatura = null;
+            } else if (modoRegulacionTemperatura) {
+                modoRegulacionTemperatura = appState.temp > c.temp.optimo ? 'calor' : 'frio';
+            }
+
+            if (!modoRegulacionTemperatura) {
+                detenerRegulacionTemperatura();
+                return;
+            }
+
+            if (regulacionTemperaturaTimer !== null) return;
+            regulacionTemperaturaTimer = setInterval(() => {
+                const cultivoActual = CULTIVOS_DB[appState.cultivo];
+                if (appState.temp === cultivoActual.temp.optimo) {
+                    detenerRegulacionTemperatura();
+                    actualizarTodo(false);
+                    return;
+                }
+
+                appState.temp += appState.temp < cultivoActual.temp.optimo ? 1 : -1;
+                document.getElementById('slider-temp').value = appState.temp;
+                actualizarTodo(false);
+            }, 2000);
+        }
+
+        function detenerRegulacionTemperatura() {
+            if (regulacionTemperaturaTimer !== null) {
+                clearInterval(regulacionTemperaturaTimer);
+                regulacionTemperaturaTimer = null;
+            }
+            modoRegulacionTemperatura = null;
+        }
+
+        function actualizarControlTermico(c, temp) {
+            const ventilacionActiva = modoRegulacionTemperatura === 'calor';
+            const calefaccionActiva = modoRegulacionTemperatura === 'frio';
+            const techoAbierto = ventilacionActiva;
+            const estadoVentilacion = ventilacionActiva ? '1' : '0';
+            const estadoCalefaccion = calefaccionActiva ? '1' : '0';
+            const visibilidadVentilacion = ventilacionActiva ? 'visible' : 'hidden';
+            const visibilidadCalefaccion = calefaccionActiva ? 'visible' : 'hidden';
+            const techoCerrado = 'M 24 335 L 24 95 Q 180 22 336 95 L 336 335';
+            const techoVentilado = 'M 24 335 L 24 95 Q 105 54 164 43 L 168 31 M 192 31 L 196 43 Q 255 54 336 95 L 336 335';
+
+            document.getElementById('gh-structure-outline').setAttribute('d', techoAbierto ? techoVentilado : techoCerrado);
+            document.getElementById('gh-roof-vents').setAttribute('opacity', estadoVentilacion);
+            document.getElementById('gh-roof-vents').setAttribute('visibility', visibilidadVentilacion);
+            document.getElementById('gh-cooling-fans').setAttribute('opacity', estadoVentilacion);
+            document.getElementById('gh-cooling-fans').setAttribute('visibility', visibilidadVentilacion);
+            document.getElementById('gh-heating-lights').setAttribute('opacity', estadoCalefaccion);
+            document.getElementById('gh-heating-lights').setAttribute('visibility', visibilidadCalefaccion);
+
+            const status = document.getElementById('thermal-control-status');
+            const heading = document.getElementById('thermal-control-heading');
+            const description = document.getElementById('thermal-control-description');
+            if (ventilacionActiva) {
+                status.className = 'rounded-xl border border-cyan-200 bg-cyan-50 p-3';
+                heading.className = 'text-xs font-bold text-cyan-800';
+                heading.textContent = 'Domo abierto · ventiladores activos';
+                description.textContent = `Enfriando de ${temp}°C a ${c.temp.optimo}°C (1°C cada 2 segundos). Simulación; sin hardware conectado.`;
+            } else if (calefaccionActiva) {
+                status.className = 'rounded-xl border border-amber-200 bg-amber-50 p-3';
+                heading.className = 'text-xs font-bold text-amber-800';
+                heading.textContent = 'Domo cerrado · bombillas de calefacción encendidas';
+                description.textContent = `Calentando de ${temp}°C a ${c.temp.optimo}°C (1°C cada 2 segundos). Simulación; sin hardware conectado.`;
+            } else {
+                status.className = 'rounded-xl border border-slate-200 bg-slate-50 p-3';
+                heading.className = 'text-xs font-bold text-slate-700';
+                description.className = 'mt-1 text-[11px] text-slate-500';
+                heading.textContent = 'Domo cerrado · climatización en espera';
+                description.textContent = `Ventiladores y calefacción se activan automáticamente fuera de ${c.temp.min}–${c.temp.max}°C.`;
+            }
+            if (ventilacionActiva || calefaccionActiva) {
+                description.className = 'mt-1 text-[11px] text-slate-600';
             }
         }
 
