@@ -141,7 +141,7 @@
                         </button>
                     </form>
 
-                    <p id="auth-message" class="text-xs min-h-4" role="status" aria-live="polite"></p>
+                    <p id="auth-message" class="hidden text-xs" role="status" aria-live="polite"></p>
                     <p class="text-center text-xs text-slate-500">
                         <span id="auth-switch-prompt">¿Aún no tienes cuenta?</span>
                         <button type="button" id="auth-mode-toggle" onclick="cambiarModoAuth()"
@@ -1042,7 +1042,8 @@
         function mostrarMensajeAuth(message, type = 'info') {
             const element = document.getElementById('auth-message');
             element.textContent = message;
-            element.className = `text-xs min-h-4 ${type === 'error' ? 'text-rose-600' : 'text-emerald-700'}`;
+            element.className = `text-xs ${type === 'error' ? 'text-rose-600' : 'text-emerald-700'}`;
+            element.classList.toggle('hidden', !message);
         }
 
         function cambiarModoAuth() {
@@ -1116,9 +1117,7 @@
             event.preventDefault();
             if (!supabaseClient) {
                 mostrarMensajeAuth(
-                    supabaseConfigured
-                        ? 'No se pudo cargar Supabase. Revisa tu conexión y vuelve a cargar la página.'
-                        : 'Configura la URL y la clave publicable de Supabase en src/supabase-config.js.',
+                    'El servicio de acceso no está disponible en este momento. Puedes probar la aplicación en modo demo.',
                     'error'
                 );
                 return;
@@ -1960,15 +1959,7 @@
         // Inicialización al cargar la página
         window.onload = async function () {
             seleccionarCultivo('tomate', true);
-            if (!supabaseClient) {
-                mostrarMensajeAuth(
-                    supabaseConfigured
-                        ? 'No se pudo cargar Supabase. Revisa tu conexión y vuelve a cargar la página.'
-                        : 'Configura la URL y la clave publicable de Supabase en src/supabase-config.js.',
-                    'error'
-                );
-                return;
-            }
+            if (!supabaseClient) return;
 
             try {
                 const { data, error } = await supabaseClient.auth.getSession();
