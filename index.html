@@ -96,28 +96,59 @@
                     </div>
 
                     <form id="form-login" onsubmit="manejarLogin(event)" class="space-y-4">
+                        <div id="register-fields" class="space-y-4 hidden">
+                            <div>
+                                <label for="login-nombre" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                                    Nombre del Agricultor
+                                </label>
+                                <input type="text" id="login-nombre" placeholder="Ej. Daniel Camargo" autocomplete="name"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all">
+                            </div>
+
+                            <div>
+                                <label for="login-parcela" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                                    Nombre de la Parcela / Invernadero
+                                </label>
+                                <input type="text" id="login-parcela" placeholder="Ej. Invernadero Norte" autocomplete="organization"
+                                    class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all">
+                            </div>
+                        </div>
+
                         <div>
-                            <label for="login-nombre" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                                Nombre del Agricultor
+                            <label for="login-email" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                                Correo electrónico
                             </label>
-                            <input type="text" id="login-nombre" required placeholder="Ej. Daniel Camargo" value="Daniel Camargo"
+                            <input type="email" id="login-email" required autocomplete="email" placeholder="nombre@ejemplo.com"
                                 class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all">
                         </div>
 
                         <div>
-                            <label for="login-parcela" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
-                                Nombre de la Parcela / Invernadero
+                            <label for="login-password" class="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1.5">
+                                Contraseña
                             </label>
-                            <input type="text" id="login-parcela" required placeholder="Ej. Invernadero Norte" value="Invernadero Norte"
+                            <input type="password" id="login-password" required autocomplete="current-password"
                                 class="w-full px-4 py-3 rounded-xl border border-slate-200 bg-slate-50 focus:bg-white text-slate-900 text-sm font-medium focus:outline-none focus:ring-2 focus:ring-emerald-500/30 focus:border-emerald-500 transition-all">
+                            <p id="password-hint" class="hidden text-[11px] text-slate-500 mt-1.5">
+                                Mínimo 8 caracteres e incluye al menos un símbolo.
+                            </p>
                         </div>
 
                         <button type="submit"
+                            id="btn-auth-submit"
                             class="w-full py-3.5 px-5 bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-sm rounded-xl shadow-sm transition-all flex items-center justify-center gap-2">
-                            <span>Ingresar al Panel de Control</span>
+                            <span id="auth-submit-label">Ingresar al Panel de Control</span>
                             <span>→</span>
                         </button>
                     </form>
+
+                    <p id="auth-message" class="text-xs min-h-4" role="status" aria-live="polite"></p>
+                    <p class="text-center text-xs text-slate-500">
+                        <span id="auth-switch-prompt">¿Aún no tienes cuenta?</span>
+                        <button type="button" id="auth-mode-toggle" onclick="cambiarModoAuth()"
+                            class="font-bold text-emerald-700 hover:text-emerald-800">
+                            Crear cuenta
+                        </button>
+                    </p>
 
                     <div class="relative flex items-center py-1">
                         <div class="flex-grow border-t border-slate-200"></div>
@@ -690,6 +721,8 @@
     <!-- =====================================================================
          4. LÓGICA JAVASCRIPT (TELEMETRÍA, AUDIO, SVG Y PERSISTENCIA)
     ====================================================================== -->
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.2"></script>
+    <script src="./src/supabase-config.js"></script>
     <script>
         // Base de datos agronómica completa de los 4 cultivos
         const CULTIVOS_DB = {
@@ -767,7 +800,7 @@
         let appState = {
             usuario: 'Daniel Camargo',
             parcela: 'Invernadero Norte',
-            profileKey: 'daniel_camargo',
+            profileKey: '',
             cultivo: 'tomate',
             semana: 1,
             cosechas: 0,
@@ -779,6 +812,18 @@
         };
 
         const STORAGE_PREFIX = 'agrosim_pro_v2_';
+        const supabaseConfig = window.AGROSIM_SUPABASE_CONFIG || {};
+        const supabaseConfigured =
+            /^https:\/\/[a-z0-9-]+\.supabase\.co$/i.test(supabaseConfig.url || '') &&
+            typeof supabaseConfig.publishableKey === 'string' &&
+            supabaseConfig.publishableKey.length > 20 &&
+            !supabaseConfig.publishableKey.includes('YOUR_');
+        const supabaseClient = supabaseConfigured && window.supabase
+            ? window.supabase.createClient(supabaseConfig.url, supabaseConfig.publishableKey)
+            : null;
+        const PASSWORD_SPECIAL_CHARACTERS = "!@#$%^&*()_+-=[]{};':\"|<>?,./`~";
+        let authUser = null;
+        let authMode = 'signin';
         const UMBRALES_CRITICOS = {
             riego: { bajo: 14, alto: 10 },
             temp: { bajo: 4, alto: 4 },
@@ -843,6 +888,7 @@
         }
 
         function guardarPerfilLocal() {
+            if (!appState.profileKey) return;
             try {
                 const payload = {
                     usuario: appState.usuario,
@@ -882,6 +928,7 @@
                 };
 
                 return {
+                    usuario: typeof perfil.usuario === 'string' ? perfil.usuario : '',
                     parcela: typeof perfil.parcela === 'string' ? perfil.parcela : '',
                     cultivo,
                     semana: normalizarNumero(perfil.semana, 1, 4, 1),
@@ -895,41 +942,145 @@
             }
         }
 
-        function manejarLogin(event) {
-            event.preventDefault();
-            const nombre = document.getElementById('login-nombre').value.trim();
-            const parcela = document.getElementById('login-parcela').value.trim();
-            if (!nombre) return;
+        function mostrarMensajeAuth(message, type = 'info') {
+            const element = document.getElementById('auth-message');
+            element.textContent = message;
+            element.className = `text-xs min-h-4 ${type === 'error' ? 'text-rose-600' : 'text-emerald-700'}`;
+        }
 
-            const key = generarClavePerfil(nombre);
-            const guardado = cargarPerfilLocal(key);
+        function cambiarModoAuth() {
+            authMode = authMode === 'signin' ? 'signup' : 'signin';
+            const registration = authMode === 'signup';
+            const nameInput = document.getElementById('login-nombre');
+            const parcelInput = document.getElementById('login-parcela');
+            const passwordInput = document.getElementById('login-password');
 
-            appState.usuario = nombre;
-            appState.parcela = parcela || `Invernadero de ${nombre}`;
-            appState.profileKey = key;
+            document.getElementById('register-fields').classList.toggle('hidden', !registration);
+            nameInput.required = registration;
+            nameInput.disabled = !registration;
+            parcelInput.required = registration;
+            parcelInput.disabled = !registration;
+            passwordInput.autocomplete = registration ? 'new-password' : 'current-password';
+            document.getElementById('password-hint').classList.toggle('hidden', !registration);
+            document.getElementById('auth-submit-label').textContent = registration
+                ? 'Crear cuenta de agricultor'
+                : 'Ingresar al Panel de Control';
+            document.getElementById('auth-switch-prompt').textContent = registration
+                ? '¿Ya tienes cuenta?'
+                : '¿Aún no tienes cuenta?';
+            document.getElementById('auth-mode-toggle').textContent = registration
+                ? 'Iniciar sesión'
+                : 'Crear cuenta';
+            mostrarMensajeAuth('');
+        }
+
+        async function activarPerfilUsuario(user) {
+            authUser = user;
+            const metadata = user.user_metadata || {};
+            const profileKey = `${STORAGE_PREFIX}user_${user.id}`;
+            const guardado = cargarPerfilLocal(profileKey);
+            const nombre = typeof metadata.nombre === 'string' && metadata.nombre.trim()
+                ? metadata.nombre.trim()
+                : guardado && guardado.usuario
+                    ? guardado.usuario
+                    : user.email;
+
+            appState.usuario = nombre || 'Agricultor';
+            appState.parcela = typeof metadata.parcela === 'string' && metadata.parcela.trim()
+                ? metadata.parcela.trim()
+                : guardado && guardado.parcela
+                    ? guardado.parcela
+                    : `Invernadero de ${appState.usuario}`;
+            appState.profileKey = profileKey;
 
             if (guardado) {
-                appState.parcela = parcela || guardado.parcela || `Invernadero de ${nombre}`;
                 appState.cultivo = guardado.cultivo;
                 appState.semana = guardado.semana;
                 appState.cosechas = guardado.cosechas;
                 appState.riego = guardado.riego;
                 appState.temp = guardado.temp;
                 appState.humedad = guardado.humedad;
-
-                aplicarEstadoEnUI(false);
             } else {
                 appState.cultivo = 'tomate';
                 appState.semana = 1;
                 appState.cosechas = 0;
-                seleccionarCultivo('tomate', true);
+                const cultivo = CULTIVOS_DB.tomate;
+                appState.riego = cultivo.riego.optimo;
+                appState.temp = cultivo.temp.optimo;
+                appState.humedad = cultivo.humedad.optimo;
             }
 
             actualizarHeaderBadge();
+            aplicarEstadoEnUI(false);
             document.getElementById('login-view').classList.add('hidden');
         }
 
+        async function manejarLogin(event) {
+            event.preventDefault();
+            if (!supabaseClient) {
+                mostrarMensajeAuth(
+                    supabaseConfigured
+                        ? 'No se pudo cargar Supabase. Revisa tu conexión y vuelve a cargar la página.'
+                        : 'Configura la URL y la clave publicable de Supabase en src/supabase-config.js.',
+                    'error'
+                );
+                return;
+            }
+
+            const email = document.getElementById('login-email').value.trim().toLowerCase();
+            const password = document.getElementById('login-password').value;
+            const submitButton = document.getElementById('btn-auth-submit');
+            submitButton.disabled = true;
+
+            try {
+                if (authMode === 'signup') {
+                    const nombre = document.getElementById('login-nombre').value.trim();
+                    const parcela = document.getElementById('login-parcela').value.trim();
+                    const tieneSimbolo = Array.from(password).some(character =>
+                        PASSWORD_SPECIAL_CHARACTERS.includes(character)
+                    );
+
+                    if (password.length < 8 || !tieneSimbolo) {
+                        mostrarMensajeAuth(
+                            'La contraseña debe tener al menos 8 caracteres e incluir un símbolo permitido.',
+                            'error'
+                        );
+                        return;
+                    }
+
+                    const { data, error } = await supabaseClient.auth.signUp({
+                        email,
+                        password,
+                        options: {
+                            data: { nombre, parcela },
+                            emailRedirectTo: window.location.href.split('#')[0]
+                        }
+                    });
+                    if (error) throw error;
+
+                    if (data.session && data.user) {
+                        await activarPerfilUsuario(data.user);
+                        mostrarMensajeAuth('Cuenta creada correctamente.');
+                    } else {
+                        cambiarModoAuth();
+                        mostrarMensajeAuth('Cuenta creada. Revisa tu correo para confirmar y luego inicia sesión.');
+                    }
+                    return;
+                }
+
+                const { data, error } = await supabaseClient.auth.signInWithPassword({ email, password });
+                if (error) throw error;
+                if (!data.user) throw new Error('Supabase no devolvió un usuario para esta sesión.');
+                await activarPerfilUsuario(data.user);
+            } catch (error) {
+                mostrarMensajeAuth(error.message || 'No se pudo completar la autenticación.', 'error');
+            } finally {
+                submitButton.disabled = false;
+            }
+        }
+
         function iniciarModoDemo() {
+            authUser = null;
             appState.usuario = 'Agricultor Demo';
             appState.parcela = 'Módulo Experimental #01';
             appState.profileKey = generarClavePerfil('demo_guest');
@@ -942,8 +1093,18 @@
             document.getElementById('login-view').classList.add('hidden');
         }
 
-        function cerrarSesion() {
+        async function cerrarSesion() {
             guardarPerfilLocal();
+            if (authUser && supabaseClient) {
+                const { error } = await supabaseClient.auth.signOut();
+                if (error) {
+                    mostrarMensajeAuth(`No se pudo cerrar la sesión: ${error.message}`, 'error');
+                    return;
+                }
+            }
+            authUser = null;
+            appState.profileKey = '';
+            cambiarModoAuth();
             document.getElementById('login-view').classList.remove('hidden');
         }
 
@@ -1555,8 +1716,33 @@
         }
 
         // Inicialización al cargar la página
-        window.onload = function () {
+        window.onload = async function () {
             seleccionarCultivo('tomate', true);
+            if (!supabaseClient) {
+                mostrarMensajeAuth(
+                    supabaseConfigured
+                        ? 'No se pudo cargar Supabase. Revisa tu conexión y vuelve a cargar la página.'
+                        : 'Configura la URL y la clave publicable de Supabase en src/supabase-config.js.',
+                    'error'
+                );
+                return;
+            }
+
+            try {
+                const { data, error } = await supabaseClient.auth.getSession();
+                if (error) {
+                    mostrarMensajeAuth(`No se pudo comprobar la sesión: ${error.message}`, 'error');
+                    return;
+                }
+                if (data.session && data.session.user) {
+                    await activarPerfilUsuario(data.session.user);
+                }
+            } catch (error) {
+                mostrarMensajeAuth(
+                    `No se pudo comprobar la sesión: ${error.message || 'error de conexión.'}`,
+                    'error'
+                );
+            }
         };
     </script>
 </body>
