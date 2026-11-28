@@ -11,6 +11,8 @@ No uses la clave `service_role` en el navegador. La clave publishable es publica
 
 El nombre y la parcela se guardan como metadatos de la cuenta. El avance del simulador sigue guardandose en `localStorage`, asociado al ID de usuario y limitado a ese navegador.
 
+El boton de monitoreo usa videos de YouTube Shorts embebidos con el dominio de privacidad mejorada; se requiere conexion a internet para reproducirlos.
+
 Ejecuta la aplicacion desde un servidor local, no abriendo el HTML directamente como `file://`. Por ejemplo:
 
 ```powershell

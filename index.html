@@ -281,6 +281,10 @@
                             </div>
                         </button>
                     </div>
+                    <button type="button" id="btn-video-monitor" onclick="abrirModalMonitoreo()"
+                        class="w-full py-2.5 px-4 bg-cyan-50 hover:bg-slate-50 text-cyan-800 border border-cyan-200 text-xs font-bold rounded-xl transition-colors">
+                        ▶ Monitoreo del cultivo
+                    </button>
                 </div>
 
                 <!-- Tarjeta 2: Consola de Control Ambiental (3 Sliders) -->
@@ -718,6 +722,59 @@
         </div>
     </div>
 
+    <div id="crop-video-modal" class="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs hidden items-center justify-center p-4"
+        onclick="cerrarModalMonitoreo(event)">
+        <section role="dialog" aria-modal="true" aria-labelledby="crop-video-heading"
+            class="bg-white rounded-3xl border border-slate-200 max-w-md w-full overflow-y-auto p-5 sm:p-6 shadow-2xl space-y-4"
+            style="max-height: 90vh;"
+            onclick="event.stopPropagation()">
+            <div class="flex items-start justify-between gap-4">
+                <div>
+                    <span class="text-[11px] font-bold uppercase tracking-wider text-cyan-700">Monitoreo educativo</span>
+                    <h2 id="crop-video-heading" class="text-lg font-extrabold text-slate-900 mt-1">Videos de cultivos</h2>
+                    <p class="text-xs text-slate-500 mt-1">Selecciona un cultivo para ver su video corto.</p>
+                </div>
+                <button type="button" id="btn-close-video-modal" onclick="cerrarModalMonitoreo()"
+                    class="p-2 rounded-xl border border-slate-200 text-slate-600 hover:bg-slate-100"
+                    aria-label="Cerrar monitoreo de cultivos">
+                    ✕
+                </button>
+            </div>
+            <div class="grid grid-cols-2 gap-2" role="group" aria-label="Seleccionar cultivo">
+                <button type="button" data-cultivo-video="tomate" onclick="mostrarVideoCultivo('tomate')"
+                    class="crop-video-option py-2 px-3 rounded-xl border text-xs font-bold transition-colors">
+                    🍅 Tomate
+                </button>
+                <button type="button" data-cultivo-video="lechuga" onclick="mostrarVideoCultivo('lechuga')"
+                    class="crop-video-option py-2 px-3 rounded-xl border text-xs font-bold transition-colors">
+                    🥬 Lechuga
+                </button>
+                <button type="button" data-cultivo-video="papa" onclick="mostrarVideoCultivo('papa')"
+                    class="crop-video-option py-2 px-3 rounded-xl border text-xs font-bold transition-colors">
+                    🥔 Papa
+                </button>
+                <button type="button" data-cultivo-video="fresa" onclick="mostrarVideoCultivo('fresa')"
+                    class="crop-video-option py-2 px-3 rounded-xl border text-xs font-bold transition-colors">
+                    🍓 Fresa
+                </button>
+            </div>
+            <div class="flex justify-center">
+                <div class="w-full overflow-hidden rounded-2xl bg-slate-950"
+                    style="width: min(100%, 360px); max-height: 65vh; aspect-ratio: 9 / 16;">
+                    <iframe id="crop-video-frame" class="w-full h-full"
+                        title="Video corto del cultivo seleccionado"
+                        allow="accelerometer; clipboard-write; encrypted-media; gyroscope; picture-in-picture"
+                        referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
+                </div>
+            </div>
+            <a id="crop-video-open-link" href="#" target="_blank" rel="noopener noreferrer"
+                class="block text-center text-xs font-semibold text-cyan-800 underline">
+                Abrir este video en YouTube
+            </a>
+            <p id="crop-video-caption" class="text-center text-xs text-slate-500" aria-live="polite"></p>
+        </section>
+    </div>
+
     <!-- =====================================================================
          4. LÓGICA JAVASCRIPT (TELEMETRÍA, AUDIO, SVG Y PERSISTENCIA)
     ====================================================================== -->
@@ -794,6 +851,13 @@
                 riesgo: 'Moho gris (Botrytis) en frutos cuando la humedad relativa supera el 75% y asfixia radicular por riegos superiores al 75%.',
                 consejo: 'Utiliza acolchado para aislar los frutos del sustrato húmedo y controla estrictamente la humedad ambiental.'
             }
+        };
+
+        const CULTIVOS_VIDEO_DB = {
+            tomate: { nombre: 'Tomate', id: '46jmFf1c0xU' },
+            lechuga: { nombre: 'Lechuga', id: '5oTtjGwPFz0' },
+            papa: { nombre: 'Papa', id: 'mk1gHkqwKVI' },
+            fresa: { nombre: 'Fresa', id: '3w2n5H5k-bo' }
         };
 
         // Estado activo de la sesión y simulación
@@ -1714,6 +1778,53 @@
             modal.classList.add('hidden');
             modal.classList.remove('flex');
         }
+
+        function abrirModalMonitoreo() {
+            const modal = document.getElementById('crop-video-modal');
+            mostrarVideoCultivo(appState.cultivo);
+            modal.classList.remove('hidden');
+            modal.classList.add('flex');
+            document.getElementById('btn-close-video-modal').focus();
+        }
+
+        function mostrarVideoCultivo(cultivoId) {
+            const video = CULTIVOS_VIDEO_DB[cultivoId];
+            if (!video) throw new Error(`No hay un video configurado para el cultivo "${cultivoId}".`);
+
+            const frame = document.getElementById('crop-video-frame');
+            frame.src = `https://www.youtube-nocookie.com/embed/${video.id}?rel=0`;
+            document.getElementById('crop-video-open-link').href =
+                `https://www.youtube.com/watch?v=${video.id}`;
+            document.getElementById('crop-video-caption').textContent = `Video de ${video.nombre}`;
+            document.querySelectorAll('.crop-video-option').forEach(button => {
+                const selected = button.dataset.cultivoVideo === cultivoId;
+                button.setAttribute('aria-pressed', String(selected));
+                button.classList.toggle('border-emerald-500', selected);
+                button.classList.toggle('bg-emerald-50', selected);
+                button.classList.toggle('text-emerald-800', selected);
+                button.classList.toggle('border-slate-200', !selected);
+                button.classList.toggle('bg-white', !selected);
+                button.classList.toggle('text-slate-700', !selected);
+            });
+        }
+
+        function cerrarModalMonitoreo(event) {
+            const modal = document.getElementById('crop-video-modal');
+            if (event && event.target !== modal) return;
+            modal.classList.add('hidden');
+            modal.classList.remove('flex');
+            document.getElementById('crop-video-frame').src = 'about:blank';
+            document.getElementById('btn-video-monitor').focus();
+        }
+
+        document.addEventListener('keydown', event => {
+            if (
+                event.key === 'Escape' &&
+                !document.getElementById('crop-video-modal').classList.contains('hidden')
+            ) {
+                cerrarModalMonitoreo();
+            }
+        });
 
         // Inicialización al cargar la página
         window.onload = async function () {
