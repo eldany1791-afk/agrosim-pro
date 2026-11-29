@@ -1,4 +1,4 @@
 window.AGROSIM_SUPABASE_CONFIG = {
-    url: 'https://YOUR_PROJECT_REF.supabase.co',
-    publishableKey: 'YOUR_SUPABASE_PUBLISHABLE_KEY'
+    url: 'https://fwrookrnzfmoxfdanqps.supabase.co',
+    publishableKey: 'sb_publishable_OK3AiL-AehrhFA2G9gYRwQ_ZpSkOnhH'
 };
