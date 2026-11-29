@@ -223,6 +223,9 @@
         </div>
     </header>
 
+    <div id="profile-sync-message" role="status" aria-live="polite"
+        class="hidden fixed bottom-4 right-4 z-50 max-w-sm rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-800 shadow-lg"></div>
+
     <!-- Contenido Principal -->
     <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 lg:px-8 py-6">
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
@@ -907,6 +910,8 @@
         };
         let regulacionTemperaturaTimer = null;
         let modoRegulacionTemperatura = null;
+        let guardadoRemotoTimer = null;
+        let colaGuardadoRemoto = Promise.resolve();
 
         const STORAGE_PREFIX = 'agrosim_pro_v2_';
         const supabaseConfig = window.AGROSIM_SUPABASE_CONFIG || {};
@@ -984,59 +989,135 @@
             return STORAGE_PREFIX + nombre.toLowerCase().trim().replace(/[^a-z0-9]+/g, '_');
         }
 
+        function obtenerPerfilActual() {
+            return {
+                usuario: appState.usuario,
+                parcela: appState.parcela,
+                cultivo: appState.cultivo,
+                semana: appState.semana,
+                cosechas: appState.cosechas,
+                riego: appState.riego,
+                temp: appState.temp,
+                humedad: appState.humedad
+            };
+        }
+
         function guardarPerfilLocal() {
             if (!appState.profileKey) return;
             try {
-                const payload = {
-                    usuario: appState.usuario,
-                    parcela: appState.parcela,
-                    cultivo: appState.cultivo,
-                    semana: appState.semana,
-                    cosechas: appState.cosechas,
-                    riego: appState.riego,
-                    temp: appState.temp,
-                    humedad: appState.humedad
-                };
-                localStorage.setItem(appState.profileKey, JSON.stringify(payload));
+                localStorage.setItem(appState.profileKey, JSON.stringify(obtenerPerfilActual()));
             } catch (e) {
                 // Ignorar si localStorage no está disponible
             }
+            programarGuardadoRemoto();
+        }
+
+        function normalizarPerfil(perfil) {
+            if (!perfil || typeof perfil !== 'object' || Array.isArray(perfil)) return null;
+
+            const cultivo = typeof perfil.cultivo === 'string' &&
+                Object.prototype.hasOwnProperty.call(CULTIVOS_DB, perfil.cultivo)
+                ? perfil.cultivo
+                : 'tomate';
+            const c = CULTIVOS_DB[cultivo];
+            const normalizarNumero = (valor, min, max, predeterminado) => {
+                if (valor === null || valor === undefined || valor === '') return predeterminado;
+                const numero = Number(valor);
+                return Number.isFinite(numero)
+                    ? Math.max(min, Math.min(max, Math.round(numero)))
+                    : predeterminado;
+            };
+
+            return {
+                usuario: typeof perfil.usuario === 'string' ? perfil.usuario : '',
+                parcela: typeof perfil.parcela === 'string' ? perfil.parcela : '',
+                cultivo,
+                semana: normalizarNumero(perfil.semana, 1, 4, 1),
+                cosechas: normalizarNumero(perfil.cosechas, 0, Number.MAX_SAFE_INTEGER, 0),
+                riego: normalizarNumero(perfil.riego, 0, 100, c.riego.optimo),
+                temp: normalizarNumero(perfil.temp, 5, 40, c.temp.optimo),
+                humedad: normalizarNumero(perfil.humedad, 20, 100, c.humedad.optimo)
+            };
         }
 
         function cargarPerfilLocal(key) {
             try {
                 const raw = localStorage.getItem(key);
-                if (!raw) return null;
-
-                const perfil = JSON.parse(raw);
-                if (!perfil || typeof perfil !== 'object' || Array.isArray(perfil)) return null;
-
-                const cultivo = typeof perfil.cultivo === 'string' &&
-                    Object.prototype.hasOwnProperty.call(CULTIVOS_DB, perfil.cultivo)
-                    ? perfil.cultivo
-                    : 'tomate';
-                const c = CULTIVOS_DB[cultivo];
-                const normalizarNumero = (valor, min, max, predeterminado) => {
-                    if (valor === null || valor === undefined || valor === '') return predeterminado;
-                    const numero = Number(valor);
-                    return Number.isFinite(numero)
-                        ? Math.max(min, Math.min(max, Math.round(numero)))
-                        : predeterminado;
-                };
-
-                return {
-                    usuario: typeof perfil.usuario === 'string' ? perfil.usuario : '',
-                    parcela: typeof perfil.parcela === 'string' ? perfil.parcela : '',
-                    cultivo,
-                    semana: normalizarNumero(perfil.semana, 1, 4, 1),
-                    cosechas: normalizarNumero(perfil.cosechas, 0, Number.MAX_SAFE_INTEGER, 0),
-                    riego: normalizarNumero(perfil.riego, 0, 100, c.riego.optimo),
-                    temp: normalizarNumero(perfil.temp, 5, 40, c.temp.optimo),
-                    humedad: normalizarNumero(perfil.humedad, 20, 100, c.humedad.optimo)
-                };
+                return raw ? normalizarPerfil(JSON.parse(raw)) : null;
             } catch (e) {
                 return null;
             }
+        }
+
+        async function cargarPerfilRemoto(userId, usuario, parcela) {
+            const { data, error } = await supabaseClient
+                .from('cultivation_profiles')
+                .select('crop_id, week, harvests, irrigation, temperature, humidity')
+                .eq('user_id', userId)
+                .maybeSingle();
+            if (error) throw error;
+            if (!data) return null;
+
+            return normalizarPerfil({
+                usuario,
+                parcela,
+                cultivo: data.crop_id,
+                semana: data.week,
+                cosechas: data.harvests,
+                riego: data.irrigation,
+                temp: data.temperature,
+                humedad: data.humidity
+            });
+        }
+
+        function programarGuardadoRemoto() {
+            if (!supabaseClient || !authUser) return;
+            if (guardadoRemotoTimer !== null) clearTimeout(guardadoRemotoTimer);
+
+            const userId = authUser.id;
+            guardadoRemotoTimer = setTimeout(() => {
+                guardadoRemotoTimer = null;
+                guardarPerfilRemoto(userId);
+            }, 750);
+        }
+
+        function guardarPerfilRemoto(userId) {
+            const perfil = obtenerPerfilActual();
+            const registro = {
+                user_id: userId,
+                crop_id: perfil.cultivo,
+                week: perfil.semana,
+                harvests: perfil.cosechas,
+                irrigation: perfil.riego,
+                temperature: perfil.temp,
+                humidity: perfil.humedad,
+                updated_at: new Date().toISOString()
+            };
+
+            const operacion = colaGuardadoRemoto.then(async () => {
+                if (!authUser || authUser.id !== userId) return true;
+                try {
+                    const { error } = await supabaseClient
+                        .from('cultivation_profiles')
+                        .upsert(registro, { onConflict: 'user_id' });
+                    if (error) throw error;
+
+                    mostrarEstadoSincronizacion('');
+                    return true;
+                } catch (error) {
+                    console.error('No se pudo sincronizar el avance del cultivo:', error);
+                    mostrarEstadoSincronizacion('No se pudo sincronizar el avance. Se conserva en este navegador; vuelve a intentarlo.');
+                    return false;
+                }
+            });
+            colaGuardadoRemoto = operacion;
+            return operacion;
+        }
+
+        function mostrarEstadoSincronizacion(message) {
+            const element = document.getElementById('profile-sync-message');
+            element.textContent = message;
+            element.classList.toggle('hidden', !message);
         }
 
         function mostrarMensajeAuth(message, type = 'info') {
@@ -1073,22 +1154,34 @@
         }
 
         async function activarPerfilUsuario(user) {
-            authUser = user;
             const metadata = user.user_metadata || {};
             const profileKey = `${STORAGE_PREFIX}user_${user.id}`;
-            const guardado = cargarPerfilLocal(profileKey);
+            const guardadoLocal = cargarPerfilLocal(profileKey);
             const nombre = typeof metadata.nombre === 'string' && metadata.nombre.trim()
                 ? metadata.nombre.trim()
-                : guardado && guardado.usuario
-                    ? guardado.usuario
+                : guardadoLocal && guardadoLocal.usuario
+                    ? guardadoLocal.usuario
                     : user.email;
-
-            appState.usuario = nombre || 'Agricultor';
-            appState.parcela = typeof metadata.parcela === 'string' && metadata.parcela.trim()
+            const usuario = nombre || 'Agricultor';
+            const parcela = typeof metadata.parcela === 'string' && metadata.parcela.trim()
                 ? metadata.parcela.trim()
-                : guardado && guardado.parcela
-                    ? guardado.parcela
-                    : `Invernadero de ${appState.usuario}`;
+                : guardadoLocal && guardadoLocal.parcela
+                    ? guardadoLocal.parcela
+                    : `Invernadero de ${usuario}`;
+
+            let guardadoRemoto;
+            try {
+                guardadoRemoto = await cargarPerfilRemoto(user.id, usuario, parcela);
+            } catch (error) {
+                console.error('No se pudo cargar el perfil de cultivo desde Supabase:', error);
+                mostrarMensajeAuth('No se pudo cargar el perfil de cultivo. Comprueba la conexión e inténtalo de nuevo.', 'error');
+                return false;
+            }
+
+            const guardado = guardadoRemoto || guardadoLocal;
+            authUser = user;
+            appState.usuario = usuario;
+            appState.parcela = parcela;
             appState.profileKey = profileKey;
 
             if (guardado) {
@@ -1111,6 +1204,7 @@
             actualizarHeaderBadge();
             aplicarEstadoEnUI(false);
             document.getElementById('login-view').classList.add('hidden');
+            return true;
         }
 
         async function manejarLogin(event) {
@@ -1155,7 +1249,8 @@
                     if (error) throw error;
 
                     if (data.session && data.user) {
-                        await activarPerfilUsuario(data.user);
+                        const perfilActivado = await activarPerfilUsuario(data.user);
+                        if (!perfilActivado) return;
                         mostrarMensajeAuth('Cuenta creada correctamente.');
                     } else {
                         cambiarModoAuth();
@@ -1192,6 +1287,12 @@
         async function cerrarSesion() {
             guardarPerfilLocal();
             if (authUser && supabaseClient) {
+                if (guardadoRemotoTimer !== null) {
+                    clearTimeout(guardadoRemotoTimer);
+                    guardadoRemotoTimer = null;
+                }
+                await guardarPerfilRemoto(authUser.id);
+
                 const { error } = await supabaseClient.auth.signOut();
                 if (error) {
                     mostrarMensajeAuth(`No se pudo cerrar la sesión: ${error.message}`, 'error');
@@ -1201,7 +1302,7 @@
             detenerRegulacionTemperatura();
             authUser = null;
             appState.profileKey = '';
-            cambiarModoAuth();
+            if (authMode === 'signup') cambiarModoAuth();
             document.getElementById('login-view').classList.remove('hidden');
         }
 

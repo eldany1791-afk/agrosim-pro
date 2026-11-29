@@ -9,7 +9,13 @@
 
 No uses la clave `service_role` en el navegador. La clave publishable es publica; la autenticacion y el almacenamiento de contrasenas los gestiona Supabase.
 
-El nombre y la parcela se guardan como metadatos de la cuenta. El avance del simulador sigue guardandose en `localStorage`, asociado al ID de usuario y limitado a ese navegador.
+## Persistencia del cultivo
+
+1. En el proyecto de Supabase, ejecuta el SQL de `supabase/migrations/20261128000000_create_cultivation_profiles.sql` desde el SQL Editor.
+2. Configura el Project URL y la clave publishable en `src/supabase-config.js`, como se describe arriba.
+3. Inicia sesion y modifica el cultivo para comprobar que el perfil se sincroniza. Los cambios se guardan en la nube automaticamente; `localStorage` conserva una copia local y permite migrar el progreso anterior al primer inicio de sesion.
+
+El nombre y la parcela se guardan como metadatos de la cuenta. Los datos del cultivo se guardan en `cultivation_profiles`, con politicas RLS que limitan lectura y escritura a la cuenta autenticada propietaria del registro.
 
 El boton de monitoreo usa videos de YouTube Shorts embebidos con el dominio de privacidad mejorada; se requiere conexion a internet para reproducirlos.
 
